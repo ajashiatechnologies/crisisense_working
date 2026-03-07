@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CrisisSense – Real-time Crowd Monitoring</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="/static/style.css">
+
+<style>
+#particle-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+.sidebar, .main {
+  position: relative;
+  z-index: 2;
+}
+
+/* CCTV control row */
+.source-controls{
+  display:flex;
+  gap:12px;
+  margin-bottom:18px;
+}
+.cctv-btn.start{ background:#2563eb; }
+.cctv-btn.detect{ background:#7c3aed; }
+.cctv-btn.stop{ background:#1f2937; }
+
+/* Reset button */
+.reset-btn{
+  background:#374151;
+}
+.reset-btn:hover{
+  background:#4b5563;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="particle-canvas"></canvas>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="logo">🛡 CrisisSense</div>
+  <nav>
+    <a class="active" href="#dashboard">Dashboard</a>
+    <a href="#live">Live Monitoring</a>
+    <a href="#risk-alerts">Risk Alerts</a>
+    <a href="#event-logs">Event Logs</a>
+    <a href="#reports">Reports</a>
+    <a href="#settings">Settings</a>
+  </nav>
+</aside>
+
+<main class="main">
+
+  <!-- DASHBOARD -->
+  <div id="dashboard" class="topbar">
+    <h1>Real-time Crowd Monitoring</h1>
+    <input class="search" placeholder="Search cameras, alerts…" />
+  </div>
+
+  <!-- METRICS -->
+  <section class="cards">
+
+    <div class="card-glow">
+      <div class="card">
+        <h4>Total Crowd Count</h4>
+        <p id="count">0</p>
+      </div>
+    </div>
+
+    <div class="card-glow">
+      <div class="card">
+        <h4>Current Risk Level</h4>
+        <p id="riskLabel">--</p>
+      </div>
+    </div>
+
+    <div class="card-glow">
+      <div class="card">
+        <h4>Risk Score</h4>
+        <p id="riskScore" class="count-animate">0</p>
+      </div>
+    </div>
+
+    <div class="card status-card">
+      <h4>Status</h4>
+      <div class="status-wrap">
+        <span id="statusBadge" class="badge normal">NORMAL</span>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- LIVE VIDEO -->
+  <section id="live" class="video-panel">
+
+    <div class="video-header">
+      <div>
+        <h3>Live Crowd Feed</h3>
+        <div class="sub">Camera 1 · Main Entrance</div>
+      </div>
+      <div class="live-dot">LIVE</div>
+    </div>
+
+    <!-- UPLOAD -->
+    <form class="upload-form" action="/upload" method="post" enctype="multipart/form-data" id="uploadForm">
+      <label class="file-ui">
+        <span class="file-icon">📁</span>
+        <div class="file-text">
+          <strong id="fileLabel">Choose crowd video</strong>
+          <small>MP4, AVI, MOV supported</small>
+        </div>
+        <input id="fileInput" type="file" name="video" accept="video/*" required>
+      </label>
+
+      <button class="analyze-btn" type="submit">
+        Upload & Analyze
+      </button>
+
+      <!-- RESET -->
+      <button type="button" class="analyze-btn reset-btn" onclick="resetUpload()">
+        🔄 Reset
+      </button>
+    </form>
+
+    <!-- CCTV CONTROLS -->
+    <div class="source-controls">
+
+      <form action="/start_webcam" method="post">
+        <button class="analyze-btn cctv-btn start" type="submit">
+          🎥 Start Live CCTV
+        </button>
+      </form>
+
+      <form action="/start_detection" method="post">
+        <button class="analyze-btn cctv-btn detect" type="submit">
+          ▶ Start Detection
+        </button>
+      </form>
+
+      <form action="/stop_webcam" method="post">
+        <button class="analyze-btn cctv-btn stop" type="submit">
+          ⛔ Stop CCTV
+        </button>
+      </form>
+
+    </div>
+
+    <!-- STREAM -->
+    <div class="video-container">
+      <img id="stream" src="/video_feed">
+      <div class="controls">
+        <div>
+          <button onclick="play()">▶</button>
+          <button onclick="pause()">⏸</button>
+          <button onclick="replay()">⟲</button>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= RISK ALERTS ================= -->
+  <section id="risk-alerts" class="panel-section">
+    <div class="section-header">
+      <h3>Risk Alerts</h3>
+      <span class="section-sub">Live risk trend</span>
+    </div>
+    <div class="panel-card">
+      <canvas id="riskChart"></canvas>
+    </div>
+  </section>
+
+  <!-- ================= EVENT LOGS ================= -->
+  <section id="event-logs" class="panel-section">
+    <div class="section-header">
+      <h3>Event Logs</h3>
+      <span class="section-sub">System & detection history</span>
+    </div>
+    <div class="panel-card logs" id="eventLogContainer">
+      <!-- Real events will populate here -->
+    </div>
+  </section>
+
+</main>
+
+<!-- ================= SCRIPTS ================= -->
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+/* File preview */
+fileInput.onchange = () => {
+  if (fileInput.files.length)
+    fileLabel.textContent = fileInput.files[0].name;
+};
+
+/* Video controls */
+let playing = true;
+function pause(){ if(playing){ stream.dataset.src=stream.src; stream.src=""; playing=false; } }
+function play(){ if(!playing){ stream.src=stream.dataset.src||"/video_feed"; playing=true; } }
+function replay(){ stream.src="/video_feed?"+Date.now(); }
+
+/* Reset */
+function resetUpload(){
+  fileInput.value="";
+  fileLabel.textContent="Choose crowd video";
+  fetch("/reset",{method:"POST"});
+  stream.src="/video_feed?"+Date.now();
+}
+
+/* Count animation */
+function animateValue(el,start,end,duration=450){
+  const diff=end-start, t0=performance.now();
+  function step(t){
+    const p=Math.min((t-t0)/duration,1);
+    el.innerText=Math.floor(start+diff*p);
+    if(p<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+let lastRisk=0;
+
+/* Metrics */
+async function updateMetrics(){
+  const r=await fetch("/metrics");
+  const d=await r.json();
+
+  count.innerText=d.count;
+  animateValue(riskScore,lastRisk,d.risk);
+  lastRisk=d.risk;
+
+  riskLabel.innerText=d.risk_label;
+  statusBadge.innerText=d.risk_label;
+  statusBadge.className="badge "+d.risk_label.toLowerCase();
+
+  document.body.classList.toggle("danger-mode",d.risk_label==="DANGER");
+}
+setInterval(updateMetrics,400);
+
+/* Risk Graph */
+const ctx=document.getElementById("riskChart").getContext("2d");
+const riskChart=new Chart(ctx,{
+  type:"line",
+  data:{labels:Array(20).fill(""),datasets:[{data:Array(20).fill(0),borderColor:"#ef4444",backgroundColor:"rgba(239,68,68,.25)",tension:.4,fill:true,pointRadius:0}]},
+  options:{plugins:{legend:{display:false}},scales:{y:{min:0,max:100},x:{display:false}}}
+});
+
+async function updateRiskGraph(){
+  const r=await fetch("/metrics");
+  const d=await r.json();
+  riskChart.data.datasets[0].data.push(d.risk);
+  riskChart.data.datasets[0].data.shift();
+  riskChart.update();
+}
+setInterval(updateRiskGraph,1500);
+</script>
+
+</body>
+</html>
