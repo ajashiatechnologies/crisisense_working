@@ -1,15 +1,31 @@
-import sys, os
+import sys
+import os
+
+from dotenv import load_dotenv
+
+# Load environment variables from .env file (must be at the top)
+load_dotenv()
+
+# Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from alert_system import send_otp_email, verify_otp, load_contact, delete_contact, send_whatsapp_alert, should_send_alert, mark_alert_sent
+
+from alert_system import (
+    send_otp_email, 
+    verify_otp, 
+    load_contact, 
+    delete_contact, 
+    send_whatsapp_alert
+)
 from pydantic import BaseModel
 from fastapi import FastAPI, UploadFile, File, Request
 from fastapi.responses import StreamingResponse, RedirectResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-import tempfile, time, cv2, os, sys
+import tempfile
+import time
+import cv2
 
-
-
+# Import inference modules
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.append(PROJECT_ROOT)
 
@@ -21,45 +37,58 @@ from inference.video_infer import (
 from shared_state import latest_metrics
 from inference.event_log import EVENT_LOGS, add_event
 
-app = FastAPI()
+
+app = FastAPI(title="Crisisense Backend")
+
+# Setup templates and static files
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
+# App state
 app.state.video_path = None
 app.state.mode = "video"  # video | webcam_raw | webcam_detect
 
-# JPEG encode params — lower quality = faster streaming
+# JPEG encode params
 ENCODE_PARAMS = [cv2.IMWRITE_JPEG_QUALITY, 70]
 
-# Target stream frame rate (frames per second)
+# Target stream frame rate
 STREAM_FPS = 25
 FRAME_DELAY = 1.0 / STREAM_FPS
 
+
+# ====================== Pydantic Models ======================
 class OTPRequest(BaseModel):
     email: str
-    phone: str          # E.164 format e.g. +919876543210
- 
+    phone: str
+
 class OTPVerify(BaseModel):
     email: str
     otp: str
- 
+
 class DeleteContact(BaseModel):
     confirm: bool = True
 
 
+# ====================== Routes ======================
+
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+async def home(request: Request):
+    """This is the correct signature for current FastAPI + Starlette"""
+    return templates.TemplateResponse(
+        request=request,           # ← request first (positional or keyword)
+        name="index.html",
+        context={"request": request}
+    )
 
 
 @app.get("/metrics")
-def metrics():
+async def metrics():
     return latest_metrics
 
 
 @app.get("/events")
-def events():
+async def events():
     return list(EVENT_LOGS)
 
 
@@ -77,21 +106,21 @@ async def upload(video: UploadFile = File(...)):
 
 
 @app.post("/start_webcam")
-def start_webcam():
+async def start_webcam():
     app.state.mode = "webcam_raw"
     add_event("CCTV", "Live CCTV started (raw feed)", "warning")
     return RedirectResponse("/", status_code=303)
 
 
 @app.post("/start_detection")
-def start_detection():
+async def start_detection():
     app.state.mode = "webcam_detect"
     add_event("DETECTION", "Live detection enabled", "normal")
     return RedirectResponse("/", status_code=303)
 
 
 @app.post("/stop_webcam")
-def stop_webcam():
+async def stop_webcam():
     app.state.mode = "video"
     add_event("CCTV", "CCTV stopped", "normal")
     return RedirectResponse("/", status_code=303)
@@ -99,7 +128,6 @@ def stop_webcam():
 
 @app.get("/video_feed")
 def video_feed():
-
     def generate():
         last_time = time.time()
 
@@ -112,7 +140,6 @@ def video_feed():
                         time.sleep(FRAME_DELAY - elapsed)
                     last_time = time.time()
 
-                    # Resize frame before encoding → faster transfer
                     frame = cv2.resize(frame, (854, 480))
                     _, buf = cv2.imencode(".jpg", frame, ENCODE_PARAMS)
                     yield (b"--frame\r\n"
@@ -135,7 +162,7 @@ def video_feed():
                            + buf.tobytes()
                            + b"\r\n")
 
-            else:
+            else:  # video mode
                 if app.state.video_path is None:
                     time.sleep(0.2)
                     continue
@@ -159,14 +186,11 @@ def video_feed():
         media_type="multipart/x-mixed-replace; boundary=frame"
     )
 
+
+# ====================== Alert API Routes ======================
+
 @app.post("/api/alert/send-otp")
 async def api_send_otp(req: OTPRequest):
-    """
-    Step 1 of alert setup.
-    User submits their email + authority WhatsApp number.
-    An OTP is sent to the email for verification.
-    """
-    # Basic phone format check
     phone = req.phone.strip()
     if not phone.startswith("+"):
         return {"success": False, "error": "Phone number must include country code (e.g. +919876543210)"}
@@ -177,24 +201,14 @@ async def api_send_otp(req: OTPRequest):
  
 @app.post("/api/alert/verify-otp")
 async def api_verify_otp(req: OTPVerify):
-    """
-    Step 2 of alert setup.
-    User submits the OTP they received in email.
-    If correct, the contact is saved and alerts are enabled.
-    """
     result = verify_otp(req.email.strip(), req.otp.strip())
     return result
  
  
 @app.get("/api/alert/contact")
 async def api_get_contact():
-    """
-    Returns the currently saved authority contact (if any).
-    Used by the frontend to show whether alerts are configured.
-    """
     contact = load_contact()
     if contact:
-        # Mask email and phone for display
         email = contact["email"]
         phone = contact["phone"]
         masked_email = email[:3] + "***" + email[email.index("@"):]
@@ -210,17 +224,12 @@ async def api_get_contact():
  
 @app.delete("/api/alert/contact")
 async def api_delete_contact():
-    """Remove saved authority contact and disable alerts."""
     delete_contact()
     return {"success": True, "message": "Authority contact removed. Alerts disabled."}
  
  
 @app.post("/api/alert/test")
 async def api_test_alert():
-    """
-    Send a test WhatsApp alert to the saved authority contact.
-    Use this to verify everything is working after setup.
-    """
     result = send_whatsapp_alert(
         crowd_count=350,
         risk_label="DANGER",
@@ -229,8 +238,9 @@ async def api_test_alert():
     )
     return result
 
+
 @app.post("/reset")
-def reset():
+async def reset():
     app.state.video_path = None
     app.state.mode = "video"
     latest_metrics.update({
