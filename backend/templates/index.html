@@ -186,6 +186,388 @@
     </div>
   </section>
 
+  <!--
+  ADD THIS SECTION TO YOUR backend/templates/index.html
+  =========================================================
+  Place this card in your dashboard alongside the other metric cards.
+  Also add the <script> block at the bottom before </body>
+-->
+
+<!-- ── Alert Setup Card ──────────────────────────────────── -->
+<div class="alert-setup-card" id="alertSetupCard">
+  <div class="card-header">
+    <span class="card-icon">🔔</span>
+    <h3>Stampede Alert Setup</h3>
+  </div>
+
+  <!-- Status bar — shown when contact is already configured -->
+  <div id="alertStatus" style="display:none">
+    <div class="status-configured">
+      <span class="status-dot active"></span>
+      <span id="statusText">Alerts active</span>
+    </div>
+    <div class="contact-info" id="contactInfo"></div>
+    <button class="btn-remove" onclick="removeContact()">Remove Contact</button>
+    <button class="btn-test" onclick="testAlert()">Send Test Alert</button>
+  </div>
+
+  <!-- Step 1 — Enter email + phone -->
+  <div id="step1">
+    <p class="setup-desc">
+      Enter the authority's email and WhatsApp number.<br>
+      An OTP will be sent to the email to verify.
+    </p>
+    <div class="input-group">
+      <label>Authority Email</label>
+      <input type="email" id="authEmail" placeholder="control@authority.gov.in" />
+    </div>
+    <div class="input-group">
+      <label>WhatsApp Number (with country code)</label>
+      <input type="tel" id="authPhone" placeholder="+919876543210" />
+    </div>
+    <button class="btn-primary" onclick="sendOTP()" id="sendOtpBtn">
+      Send OTP to Email
+    </button>
+    <div id="step1Error" class="error-msg"></div>
+  </div>
+
+  <!-- Step 2 — Enter OTP -->
+  <div id="step2" style="display:none">
+    <p class="setup-desc">
+      ✉️ OTP sent! Check the email inbox and enter the 6-digit code below.
+    </p>
+    <div class="input-group">
+      <label>Enter OTP</label>
+      <input type="text" id="otpInput" placeholder="123456" maxlength="6"
+             style="letter-spacing:8px;font-size:22px;text-align:center;" />
+    </div>
+    <div class="otp-timer" id="otpTimer">Expires in <span id="timerCount">10:00</span></div>
+    <button class="btn-primary" onclick="verifyOTP()" id="verifyOtpBtn">
+      Verify OTP
+    </button>
+    <button class="btn-secondary" onclick="resetSetup()">← Back</button>
+    <div id="step2Error" class="error-msg"></div>
+  </div>
+
+  <!-- Success message -->
+  <div id="setupSuccess" style="display:none">
+    <div class="success-banner">
+      ✅ Authority contact verified! WhatsApp alerts will be sent automatically when DANGER is detected.
+    </div>
+  </div>
+</div>
+
+
+<!-- ── CSS — add inside your <style> tag ────────────────── -->
+<style>
+.alert-setup-card {
+  background: #1a1a2e;
+  border: 1px solid #2E74B5;
+  border-radius: 12px;
+  padding: 24px;
+  margin: 16px 0;
+}
+.alert-setup-card .card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.alert-setup-card .card-header h3 {
+  margin: 0;
+  color: #2E74B5;
+  font-size: 16px;
+}
+.setup-desc {
+  color: #aaa;
+  font-size: 13px;
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+.input-group {
+  margin-bottom: 12px;
+}
+.input-group label {
+  display: block;
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.input-group input {
+  width: 100%;
+  background: #0d0d1a;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #fff;
+  font-size: 14px;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}
+.input-group input:focus {
+  outline: none;
+  border-color: #2E74B5;
+}
+.btn-primary {
+  width: 100%;
+  background: #2E74B5;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 8px;
+  transition: background 0.2s;
+}
+.btn-primary:hover { background: #1F5FA0; }
+.btn-primary:disabled { background: #444; cursor: not-allowed; }
+.btn-secondary {
+  width: 100%;
+  background: transparent;
+  color: #888;
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  cursor: pointer;
+  margin-top: 8px;
+}
+.btn-remove {
+  background: transparent;
+  color: #ff4444;
+  border: 1px solid #ff4444;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 12px;
+  cursor: pointer;
+  margin-right: 8px;
+  margin-top: 10px;
+}
+.btn-test {
+  background: transparent;
+  color: #44ff88;
+  border: 1px solid #44ff88;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.status-configured {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #44ff88;
+  font-weight: bold;
+}
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #44ff88;
+  animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+.contact-info {
+  font-size: 12px;
+  color: #888;
+  margin-top: 6px;
+}
+.error-msg {
+  color: #ff4444;
+  font-size: 12px;
+  margin-top: 8px;
+  min-height: 16px;
+}
+.otp-timer {
+  font-size: 12px;
+  color: #888;
+  text-align: center;
+  margin-top: 8px;
+}
+.success-banner {
+  background: #0d2d1a;
+  border: 1px solid #44ff88;
+  border-radius: 8px;
+  padding: 16px;
+  color: #44ff88;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+</style>
+
+
+<!-- ── JavaScript — add before </body> ──────────────────── -->
+<script>
+// ── Alert Setup Logic ─────────────────────────────────────
+
+let otpTimerInterval = null;
+
+// On page load, check if contact already configured
+window.addEventListener("DOMContentLoaded", checkAlertContact);
+
+async function checkAlertContact() {
+  try {
+    const res = await fetch("/api/alert/contact");
+    const data = await res.json();
+    if (data.configured) {
+      showConfiguredState(data);
+    }
+  } catch(e) {}
+}
+
+function showConfiguredState(data) {
+  document.getElementById("step1").style.display = "none";
+  document.getElementById("step2").style.display = "none";
+  document.getElementById("setupSuccess").style.display = "none";
+  document.getElementById("alertStatus").style.display = "block";
+  document.getElementById("contactInfo").innerHTML =
+    `📧 ${data.email} &nbsp;|&nbsp; 📱 ${data.phone}`;
+}
+
+async function sendOTP() {
+  const email = document.getElementById("authEmail").value.trim();
+  const phone = document.getElementById("authPhone").value.trim();
+  const errDiv = document.getElementById("step1Error");
+  const btn = document.getElementById("sendOtpBtn");
+
+  errDiv.textContent = "";
+
+  if (!email || !email.includes("@")) {
+    errDiv.textContent = "Please enter a valid email address.";
+    return;
+  }
+  if (!phone.startsWith("+")) {
+    errDiv.textContent = "Phone must start with + and country code (e.g. +919876543210)";
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Sending OTP...";
+
+  try {
+    const res = await fetch("/api/alert/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, phone })
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      document.getElementById("step1").style.display = "none";
+      document.getElementById("step2").style.display = "block";
+      startOTPTimer(600); // 10 minutes
+    } else {
+      errDiv.textContent = data.error || "Failed to send OTP. Check your .env configuration.";
+      btn.disabled = false;
+      btn.textContent = "Send OTP to Email";
+    }
+  } catch(e) {
+    errDiv.textContent = "Network error. Is the server running?";
+    btn.disabled = false;
+    btn.textContent = "Send OTP to Email";
+  }
+}
+
+async function verifyOTP() {
+  const email = document.getElementById("authEmail").value.trim();
+  const otp   = document.getElementById("otpInput").value.trim();
+  const errDiv = document.getElementById("step2Error");
+  const btn   = document.getElementById("verifyOtpBtn");
+
+  errDiv.textContent = "";
+
+  if (otp.length !== 6) {
+    errDiv.textContent = "Please enter the 6-digit OTP.";
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Verifying...";
+
+  try {
+    const res = await fetch("/api/alert/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp })
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      clearInterval(otpTimerInterval);
+      document.getElementById("step2").style.display = "none";
+      document.getElementById("setupSuccess").style.display = "block";
+      setTimeout(() => checkAlertContact(), 2000);
+    } else {
+      errDiv.textContent = data.error || "Incorrect OTP. Try again.";
+      btn.disabled = false;
+      btn.textContent = "Verify OTP";
+    }
+  } catch(e) {
+    errDiv.textContent = "Network error.";
+    btn.disabled = false;
+    btn.textContent = "Verify OTP";
+  }
+}
+
+function resetSetup() {
+  clearInterval(otpTimerInterval);
+  document.getElementById("step1").style.display = "block";
+  document.getElementById("step2").style.display = "none";
+  document.getElementById("step1Error").textContent = "";
+  document.getElementById("sendOtpBtn").disabled = false;
+  document.getElementById("sendOtpBtn").textContent = "Send OTP to Email";
+}
+
+async function removeContact() {
+  if (!confirm("Remove authority contact? Alerts will be disabled.")) return;
+  await fetch("/api/alert/contact", { method: "DELETE" });
+  document.getElementById("alertStatus").style.display = "none";
+  document.getElementById("step1").style.display = "block";
+}
+
+async function testAlert() {
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = "Sending...";
+  const res  = await fetch("/api/alert/test", { method: "POST" });
+  const data = await res.json();
+  btn.disabled = false;
+  btn.textContent = "Send Test Alert";
+  if (data.success) {
+    alert("✅ Test alert sent successfully to WhatsApp!");
+  } else {
+    alert("❌ Failed: " + (data.error || "Unknown error"));
+  }
+}
+
+function startOTPTimer(seconds) {
+  clearInterval(otpTimerInterval);
+  let remaining = seconds;
+  const el = document.getElementById("timerCount");
+  otpTimerInterval = setInterval(() => {
+    remaining--;
+    const m = Math.floor(remaining / 60).toString().padStart(2, "0");
+    const s = (remaining % 60).toString().padStart(2, "0");
+    el.textContent = `${m}:${s}`;
+    if (remaining <= 0) {
+      clearInterval(otpTimerInterval);
+      document.getElementById("step2Error").textContent = "OTP expired. Please go back and request a new one.";
+      document.getElementById("verifyOtpBtn").disabled = true;
+    }
+  }, 1000);
+}
+</script>
+
 </main>
 
 <!-- ================= SCRIPTS ================= -->
